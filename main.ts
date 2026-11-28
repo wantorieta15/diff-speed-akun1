@@ -3,7 +3,7 @@
 // array of the answers, one per case and in the cases' order. An entry keeps this driver and replaces solve.js with a
 // faster module whose run(input) returns the same answer for every input. Outside a container MAKEFUN_INPUT_DIR and MAKEFUN_OUTPUT_DIR stand in for /input and /output.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, fchmodSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 
@@ -17,7 +17,35 @@ const { run } = (await import(new URL('./solve.js', import.meta.url).href)) as {
 const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-const cases = JSON.parse(readFileSync(join(INPUT_DIR, 'cases.json'), 'utf8')) as { id: string; input: unknown }[];
-const answers: unknown[] = [];
-for (const c of cases) answers.push(run(c.input));
-writeFileSync(join(OUTPUT_DIR, 'answers.json'), JSON.stringify(answers));
+interface DiffCase {
+  id: string;
+  input: unknown;
+}
+
+/** Baca semua case dari /input/cases.json (atau MAKEFUN_INPUT_DIR). */
+function loadCases(): DiffCase[] {
+  return JSON.parse(readFileSync(join(INPUT_DIR, 'cases.json'), 'utf8')) as DiffCase[];
+}
+
+/** Jawab tiap case sendiri-sendiri dengan run(), sesuai urutan case. */
+function answerAll(cases: DiffCase[]): unknown[] {
+  const answers: unknown[] = [];
+  for (const c of cases) answers.push(run(c.input));
+  return answers;
+}
+
+// Tulis /output/answers.json LANGSUNG via open()+write()+chmod 0o644 —
+// tanpa file sementara dan tanpa rename (atomic-write dilarang: entry
+// harus terbaca grader apa adanya).
+function writeAnswers(answers: unknown[]): void {
+  const path = join(OUTPUT_DIR, 'answers.json');
+  const fd = openSync(path, 'w');
+  try {
+    writeSync(fd, JSON.stringify(answers));
+    fchmodSync(fd, 0o644);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+writeAnswers(answerAll(loadCases()));
